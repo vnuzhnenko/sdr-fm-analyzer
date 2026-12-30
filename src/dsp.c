@@ -1,6 +1,7 @@
 #include "dsp.h"
 #include "audio_out.h"
 #include "stereo_demod.h"
+#include "rds_decoder.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -53,6 +54,9 @@ struct dsp_pipeline {
     /* -- Audio out */
 
     audio_out_t *audio_out;
+
+    /* -- RDS data extraction */
+    rds_decoder_t *rds_decoder;
 };
 
 /**
@@ -122,6 +126,13 @@ dsp_pipeline_t* dsp_create(const dsp_config_t *cfg) {
         return NULL;
     }
 
+    /* -- RDS extraction */
+    dsp->rds_decoder = rds_decoder_create(FM_DECIMATED_RATE, dsp->mpx_buffer_capacity);
+    if (!dsp->rds_decoder) {
+        dsp_destroy(dsp);
+        return NULL;
+    }
+
     return dsp;
 }
 
@@ -134,6 +145,7 @@ void dsp_destroy(dsp_pipeline_t *dsp) {
     free(dsp->mpx_buffer);
     stereo_demod_destroy(dsp->stereo_demodulation);
     audio_out_destroy(dsp->audio_out);
+    rds_decoder_destroy(dsp->rds_decoder);
     free(dsp);
 }
 
@@ -268,6 +280,8 @@ size_t dsp_process_iq_to_pcm(
     const float *left_channel = stereo_demod_get_left(dsp->stereo_demodulation);
     const float *right_channel = stereo_demod_get_right(dsp->stereo_demodulation);
     size_t pcm_samples_written = audio_out_process(dsp->audio_out, left_channel, right_channel, num_mpx_samples, out_pcm, max_pcm_len);
+
+    rds_decoder_process(dsp->rds_decoder, dsp->mpx_buffer, num_complex_samples);
 
     return pcm_samples_written;
 }
